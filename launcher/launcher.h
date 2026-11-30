@@ -1,6 +1,7 @@
-// launcher.h -- the launcher window: choose the game folder, the car, course and skill the game starts
-// with, the game's speed and the display and sound options, then Play. Game settings > Graphics and
-// Game settings > Key Bindings are shown in the window in its place to change the picture and the keys.
+// launcher.h -- the launcher window: choose the game folder and the program, then Play. The Game
+// settings menu shows a page in the window in its place: Start (the car, course and skill the game
+// starts with), Options (the game's speed, sound and fixes), Graphics (the game's window and the enhanced
+// view) and Key bindings (the game's keys).
 #pragma once
 
 #include <wx/frame.h>
@@ -44,6 +45,8 @@ public:
 
 private:
     wxWindow* CreateMainPage(wxWindow* parent);
+    wxWindow* CreateStartPage(wxWindow* parent);
+    wxWindow* CreateOptionsPage(wxWindow* parent);
     wxWindow* CreateGraphicsPage(wxWindow* parent);
     wxWindow* CreateKeysPage(wxWindow* parent);
     void CreateMenus();
@@ -64,8 +67,11 @@ private:
     void SetTopmost(bool on);
     void Save();
 
-    // The pages shown in place of the main one: Graphics and Key Bindings.
+    // A Game settings page (PAGE_*) in place of the main one; Apply keeps and saves its changes,
+    // Cancel puts back the values it had when it was opened.
     void OpenPage(int page);
+    void ApplyPage();
+    void CancelPage();
     void ClosePage();
     void FitPage();
     // Graphics: the controls from / to a Look.
@@ -73,7 +79,7 @@ private:
     Look EditedLook() const;
     void UpdateGraphics();
     void SetSliderValue(int i, int v);
-    // Key Bindings: a new key for action i, the buttons from edited_.
+    // Key bindings: a new key for action i, the buttons from edited_.
     void ChangeKey(int action);
     void ShowEditedKeys();
 
@@ -93,8 +99,17 @@ private:
     wxCheckBox* randomRivals_ = nullptr;
     wxCheckBox* weatherFix_ = nullptr;
     wxChoice* weight_ = nullptr;
-    wxStaticText* lookNote_ = nullptr;  // the main page's summary of the graphics
     wxButton* play_ = nullptr;
+
+    // The Start, Options and Graphics pages' values, kept when a page opens for Cancel.
+    struct Values {
+        wxString car, course;
+        int skill = 0, speed = 0, sound = 0, scale = 0, weight = 0;
+        bool fullscreen = false, finishMarker = false, randomRivals = false, weatherFix = false;
+    };
+    Values CurrentValues() const;
+    void ShowValues(const Values& v);
+    Values kept_;
 
     // The Graphics page.
     wxChoice* graphics_ = nullptr;    // enhanced / original
@@ -111,10 +126,10 @@ private:
     std::vector<SliderRow> sliders_;  // in the order of SLIDERS
     Look look_;                       // saved
 
-    // The Key Bindings page: one button per action.
+    // The Key bindings page: one button per action.
     std::vector<wxButton*> keyButtons_;
     keys::Bindings bindings_;  // saved
-    keys::Bindings edited_;    // on the Key Bindings page
+    keys::Bindings edited_;    // on the Key bindings page
 
     Catalogue catalogue_;
     // The choices, kept while the lists are refilled; empty codes / 0 are "Default".

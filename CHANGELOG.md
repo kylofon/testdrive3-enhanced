@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Launcher: the window shows only the game files and Play; Start, Options, Graphics and Key bindings are pages of the Game settings menu, each with Apply and Cancel.
+- Launcher: window size and full screen are on the Graphics page.
+
 ## 0.3.0
 
 - Draw distance up to 8 cells, across the map's seams, with the cars beyond the game's own range.

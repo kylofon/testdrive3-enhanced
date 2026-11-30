@@ -13,7 +13,6 @@
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/panel.h>
-#include <wx/settings.h>
 #include <wx/simplebook.h>
 #include <wx/sizer.h>
 #include <wx/slider.h>
@@ -40,8 +39,13 @@ const char* const WEBSITE = "https://kkania.com";
 const char* const SUPPORT = "https://buymeacoffee.com/krzysztofkania";
 const char* const SECTION = "Game";
 
-const int ID_GRAPHICS = wxID_HIGHEST + 1, ID_KEY_BINDINGS = wxID_HIGHEST + 2, ID_ABOUT = wxID_HIGHEST + 3;
-enum Page { PAGE_MAIN, PAGE_GRAPHICS, PAGE_KEYS };
+const int ID_START = wxID_HIGHEST + 1, ID_OPTIONS = wxID_HIGHEST + 2, ID_GRAPHICS = wxID_HIGHEST + 3,
+          ID_KEY_BINDINGS = wxID_HIGHEST + 4, ID_ABOUT = wxID_HIGHEST + 5;
+// The book's pages, and the Game settings items that open them (disabled while one is open).
+enum Page { PAGE_MAIN, PAGE_START, PAGE_OPTIONS, PAGE_GRAPHICS, PAGE_KEYS };
+const int PAGE_ITEMS[] = {ID_START, ID_OPTIONS, ID_GRAPHICS, ID_KEY_BINDINGS};
+// Every page's width (DIP): the window is PAGE_WIDTH wide, or WIDE_WIDTH for a page that can't fit in it.
+const int PAGE_WIDTH = 520, WIDE_WIDTH = 780;
 
 const int MIN_SCALE = 1, MAX_SCALE = 6, DEFAULT_SCALE = 3;
 // The game's speed: timer ticks (145.6 a second) per frame while driving (testdrive3-enhanced --frame-ticks).
@@ -50,9 +54,6 @@ const int MIN_TICKS = 5, MAX_TICKS = 40, DEFAULT_TICKS = 14;
 // each axis).
 const int MIN_RES = 1, MAX_RES = 8;
 const int MAX_AA = 4;
-
-wxString FogPercent(int v) { return v == 0 ? wxString("off") : wxString::Format("%d %%", v); }
-wxString Cells(int v) { return v == 0 ? wxString("the game's own") : wxString::Format("%d cells", v); }
 
 // The unit after a slider's number field, with what the value means where it is special.
 wxString Percent(int) { return "%"; }
@@ -119,10 +120,11 @@ void AddLink(wxWindow* parent, wxSizer* sizer, const wxString& label, const wxSt
 }
 #endif
 
-wxStaticText* GreyText(wxWindow* parent, const wxString& text = wxEmptyString) {
-    auto* label = new wxStaticText(parent, wxID_ANY, text);
-    label->SetForegroundColour(wxSystemSettings::GetColour(wxSYS_COLOUR_GRAYTEXT));
-    return label;
+// A blue (i) whose tooltip explains the row or page it ends (as in the F-117A launcher).
+wxStaticBitmap* InfoIcon(wxWindow* parent, const wxString& text) {
+    auto* icon = new wxStaticBitmap(parent, wxID_ANY, wxArtProvider::GetBitmapBundle(wxART_INFORMATION, wxART_MENU));
+    icon->SetToolTip(text);
+    return icon;
 }
 
 // A label, a text field and a Browse button in a row of a two-column grid.
@@ -146,6 +148,39 @@ wxChoice* ChoiceRow(wxWindow* parent, wxFlexGridSizer* grid, const wxString& lab
     choice->SetToolTip(tip);
     grid->Add(choice, 0, wxALIGN_CENTER_VERTICAL);
     return choice;
+}
+
+// The client width for a page that needs `need` pixels: PAGE_WIDTH, WIDE_WIDTH when it doesn't fit in that,
+// and its own width when it doesn't fit in either.
+int FitWidth(const wxWindow* window, int need) {
+    const int normal = window->FromDIP(PAGE_WIDTH), wide = window->FromDIP(WIDE_WIDTH);
+    return need <= normal ? normal : need <= wide ? wide : need;
+}
+
+// The bold heading of a settings page with more than one section, with an (i) after it whose tooltip is the
+// page's intro (none when empty). Pages with a single section have no heading.
+void AddHeading(wxWindow* page, wxSizer* all, const wxString& title, const wxString& intro) {
+    auto* row = new wxBoxSizer(wxHORIZONTAL);
+    auto* heading = new wxStaticText(page, wxID_ANY, title);
+    heading->SetFont(page->GetFont().Bold().Scaled(1.2f));
+    row->Add(heading, 0, wxALIGN_CENTER_VERTICAL);
+    if (!intro.empty()) row->Add(InfoIcon(page, intro), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, page->FromDIP(6));
+    all->Add(row, 0, wxLEFT | wxRIGHT | wxTOP, page->FromDIP(12));
+}
+
+// A settings page's buttons: `defaults` (where the page has one) on the left, Apply and Cancel on the right.
+// The window handles Apply and Cancel for every page (ApplyPage, CancelPage).
+wxSizer* PageButtons(wxWindow* page, wxButton* defaults = nullptr) {
+    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
+    auto* apply = new wxButton(page, wxID_APPLY, "&Apply");
+    apply->SetToolTip("Keep these settings and go back.");
+    auto* cancel = new wxButton(page, wxID_CANCEL, "Cancel");
+    cancel->SetToolTip("Go back without changing the settings (Esc).");
+    if (defaults) buttons->Add(defaults);
+    buttons->AddStretchSpacer();
+    buttons->Add(apply, 0, wxRIGHT, page->FromDIP(8));
+    buttons->Add(cancel);
+    return buttons;
 }
 
 // Fills a slot list: "Default (...)" first, then the slots; selects `code` (Default when it isn't
@@ -196,11 +231,13 @@ LauncherFrame::LauncherFrame(const wxString& gameDirArg)
     edited_ = bindings_;
     look_ = LoadLook();
 
-    // The launcher and, in its place while they are open, Graphics and Key Bindings.
+    // The launcher and, in its place while one is open, the Game settings pages (PAGE_*).
     book_ = new wxSimplebook(this);
     book_->AddPage(CreateMainPage(book_), "Game");
+    book_->AddPage(CreateStartPage(book_), "Start");
+    book_->AddPage(CreateOptionsPage(book_), "Options");
     book_->AddPage(CreateGraphicsPage(book_), "Graphics");
-    book_->AddPage(CreateKeysPage(book_), "Key Bindings");
+    book_->AddPage(CreateKeysPage(book_), "Key bindings");
     auto* all = new wxBoxSizer(wxVERTICAL);
     all->Add(book_, 1, wxEXPAND);
     SetSizer(all);
@@ -238,6 +275,15 @@ LauncherFrame::LauncherFrame(const wxString& gameDirArg)
         Save();
         Destroy();
     });
+    // Apply and Cancel of every page; Esc is Cancel.
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ApplyPage(); }, wxID_APPLY);
+    Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { CancelPage(); }, wxID_CANCEL);
+    Bind(wxEVT_CHAR_HOOK, [this](wxKeyEvent& event) {
+        if (event.GetKeyCode() == WXK_ESCAPE && book_->GetSelection() != PAGE_MAIN)
+            CancelPage();
+        else
+            event.Skip();
+    });
 
     FitPage();
     if (!settings::RestoreWindowPosition(SECTION, this)) Centre();
@@ -250,7 +296,7 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     // Game files
     auto* filesBox = new wxStaticBoxSizer(wxVERTICAL, page, "Game files");
     wxWindow* fb = filesBox->GetStaticBox();
-    auto* filesGrid = new wxFlexGridSizer(2, gap, gap);
+    auto* filesGrid = new wxFlexGridSizer(2, gap, small);
     filesGrid->AddGrowableCol(1);
     wxButton* browseFolder = nullptr;
     wxButton* browseProgram = nullptr;
@@ -273,88 +319,6 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     browseFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseFolder(); });
     browseProgram->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseProgram(); });
 
-    // Start
-    auto* startBox = new wxStaticBoxSizer(wxVERTICAL, page, "Start");
-    wxWindow* sb = startBox->GetStaticBox();
-    startBox->Add(GreyText(sb, "As if chosen in the game's menus."), 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    auto* startGrid = new wxFlexGridSizer(2, gap, gap);
-    car_ = ChoiceRow(sb, startGrid, "&Car:", "The car the game starts with.");
-    course_ = ChoiceRow(sb, startGrid, "C&ourse:", "The course (scenery) the game starts with.");
-    skill_ = ChoiceRow(sb, startGrid, "&Skill level:",
-                       "The game's skill level. 1-3 have an automatic gearbox; from 4 on you shift yourself and "
-                       "over-revving damages the engine.");
-    startBox->Add(startGrid, 0, wxALL, gap);
-    car_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-        const int i = car_->GetSelection();
-        carCode_ = i > 0 ? catalogue_.cars[i - 1].code : wxString();
-    });
-    course_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
-        const int i = course_->GetSelection();
-        courseCode_ = i > 0 ? catalogue_.courses[i - 1].code : wxString();
-    });
-
-    // Options
-    auto* optionsBox = new wxStaticBoxSizer(wxVERTICAL, page, "Options");
-    wxWindow* ob = optionsBox->GetStaticBox();
-    auto* grid = new wxFlexGridSizer(2, gap, gap);
-    grid->Add(new wxStaticText(ob, wxID_ANY, "Game &speed:"), 0, wxALIGN_CENTER_VERTICAL);
-    auto* speedRow = new wxBoxSizer(wxHORIZONTAL);
-    speed_ = new wxSpinCtrl(ob, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(64), -1),
-                            wxSP_ARROW_KEYS, MIN_TICKS, MAX_TICKS, DEFAULT_TICKS);
-    speed_->SetToolTip("Timer ticks per frame while driving (145.6 ticks a second). The game moves the cars "
-                       "once per frame, so fewer ticks make everything faster. The race clock always counts real "
-                       "seconds. 14 is the recommended speed; at 10 the scenery passes about as fast as the "
-                       "speedometer says; 23 is the faithful port's default; 5 is the original program's limit.");
-    speedRow->Add(speed_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
-    speedRow->Add(GreyText(ob, "ticks a frame: 14 recommended"), 0, wxALIGN_CENTER_VERTICAL);
-    grid->Add(speedRow, 0, wxALIGN_CENTER_VERTICAL);
-    grid->Add(new wxStaticText(ob, wxID_ANY, "So&und:"), 0, wxALIGN_CENTER_VERTICAL);
-    sound_ = new wxChoice(ob, wxID_ANY);
-    sound_->Append("AdLib / Sound Blaster");
-    sound_->Append("PC speaker");
-    sound_->SetToolTip("The sound device the game uses. Ctrl+S and Ctrl+Q switch sound and music in the game.");
-    grid->Add(sound_, 0, wxALIGN_CENTER_VERTICAL);
-    grid->Add(new wxStaticText(ob, wxID_ANY, "&Window size:"), 0, wxALIGN_CENTER_VERTICAL);
-    scale_ = new wxChoice(ob, wxID_ANY);
-    for (int s = MIN_SCALE; s <= MAX_SCALE; ++s) scale_->Append(wxString::Format(L"%d × %d", 320 * s, 240 * s));
-    scale_->SetToolTip("The window's size when the game starts. Alt+Enter switches to full screen.");
-    grid->Add(scale_, 0, wxALIGN_CENTER_VERTICAL);
-    grid->Add(new wxStaticText(ob, wxID_ANY, "Car w&eight:"), 0, wxALIGN_CENTER_VERTICAL);
-    weight_ = new wxChoice(ob, wxID_ANY);
-    weight_->Append("1x (original)");
-    weight_->Append("2x");
-    weight_->Append("3x");
-    weight_->SetToolTip("Scales gravity so cars stay planted over hills. Higher values make the car heavier "
-                        "(less air over crests, faster fall, more climbing resistance and grip).");
-    grid->Add(weight_, 0, wxALIGN_CENTER_VERTICAL);
-    optionsBox->Add(grid, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    fullscreen_ = new wxCheckBox(ob, wxID_ANY, "Start in f&ull screen (Alt+Enter switches)");
-    optionsBox->Add(fullscreen_, 0, wxALL, gap);
-    finishMarker_ = new wxCheckBox(ob, wxID_ANY, "Finis&h direction on the compass");
-    finishMarker_->SetToolTip("A green mark on the compass points to the gas station at the end of the leg "
-                              "(an arrow at the compass's edge when it lies further to the side).");
-    optionsBox->Add(finishMarker_, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
-    randomRivals_ = new wxCheckBox(ob, wxID_ANY, "Random rival &cars");
-    randomRivals_->SetToolTip("The two computer cars drive a different pair of cars from the play disk on each "
-                              "course, including the two expansion cars. Off: the original's selection from the "
-                              "three-car game. The choice stays the same through all legs of a course.");
-    optionsBox->Add(randomRivals_, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
-    weatherFix_ = new wxCheckBox(ob, wxID_ANY, "Weather &trigger fix");
-    weatherFix_->SetToolTip("Give wind, rain and snow their own trigger direction and don't lose a weather "
-                            "trigger crossed during an external view. Off: the original's shared direction, "
-                            "which can make rain or snow fail to deactivate.");
-    optionsBox->Add(weatherFix_, 0, wxLEFT | wxRIGHT | wxBOTTOM, gap);
-
-    // Graphics: a summary and the way to the page
-    auto* lookBox = new wxStaticBoxSizer(wxVERTICAL, page, "Graphics");
-    wxWindow* lb = lookBox->GetStaticBox();
-    lookNote_ = GreyText(lb);
-    auto* lookButton = new wxButton(lb, wxID_ANY, wxString::FromUTF8("&Graphics…"));
-    lookButton->SetToolTip("Resolution, anti-aliasing, motion, draw distance, fog and the lights.");
-    lookBox->Add(lookNote_, 0, wxLEFT | wxRIGHT | wxTOP, gap);
-    lookBox->Add(lookButton, 0, wxALL, gap);
-    lookButton->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OpenPage(PAGE_GRAPHICS); });
-
     // Buttons
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     play_ = new wxButton(page, wxID_ANY, "&Play");
@@ -366,19 +330,91 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     play_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Play(); });
     close->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Close(); });
 
-    // Two columns: the files and the start on the left, the options and the graphics on the right.
-    auto* left = new wxBoxSizer(wxVERTICAL);
-    left->Add(filesBox, 0, wxEXPAND);
-    left->Add(startBox, 1, wxEXPAND | wxTOP, margin);
-    auto* right = new wxBoxSizer(wxVERTICAL);
-    right->Add(optionsBox, 0, wxEXPAND);
-    right->Add(lookBox, 1, wxEXPAND | wxTOP, margin);
-    auto* columns = new wxBoxSizer(wxHORIZONTAL);
-    columns->Add(left, 0, wxEXPAND);
-    columns->Add(right, 0, wxEXPAND | wxLEFT, margin);
     auto* all = new wxBoxSizer(wxVERTICAL);
-    all->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(filesBox, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     all->Add(buttons, 0, wxEXPAND | wxALL, margin);
+    page->SetSizer(all);
+    return page;
+}
+
+wxWindow* LauncherFrame::CreateStartPage(wxWindow* parent) {
+    auto* page = new wxPanel(parent);
+    const int margin = FromDIP(12), gap = FromDIP(8), small = FromDIP(4);
+
+    // A third column for the (i) at the end of the first row, which explains the whole page.
+    auto* grid = new wxFlexGridSizer(3, gap, small);
+    car_ = ChoiceRow(page, grid, "&Car:", "The car the game starts with.");
+    grid->Add(InfoIcon(page, "As if chosen in the game's menus."), 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(2));
+    course_ = ChoiceRow(page, grid, "C&ourse:", "The course (scenery) the game starts with.");
+    grid->AddSpacer(0);
+    skill_ = ChoiceRow(page, grid, "&Skill level:",
+                       "The game's skill level. 1-3 have an automatic gearbox; from 4 on you shift yourself and "
+                       "over-revving damages the engine.");
+    grid->AddSpacer(0);
+    car_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        const int i = car_->GetSelection();
+        carCode_ = i > 0 ? catalogue_.cars[i - 1].code : wxString();
+    });
+    course_->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) {
+        const int i = course_->GetSelection();
+        courseCode_ = i > 0 ? catalogue_.courses[i - 1].code : wxString();
+    });
+
+    auto* all = new wxBoxSizer(wxVERTICAL);
+    all->Add(grid, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(PageButtons(page), 0, wxEXPAND | wxALL, margin);
+    page->SetSizer(all);
+    return page;
+}
+
+wxWindow* LauncherFrame::CreateOptionsPage(wxWindow* parent) {
+    auto* page = new wxPanel(parent);
+    const int margin = FromDIP(12), gap = FromDIP(8), small = FromDIP(4);
+
+    auto* grid = new wxFlexGridSizer(2, gap, small);
+    grid->Add(new wxStaticText(page, wxID_ANY, "Game &speed:"), 0, wxALIGN_CENTER_VERTICAL);
+    auto* speedRow = new wxBoxSizer(wxHORIZONTAL);
+    speed_ = new wxSpinCtrl(page, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(64), -1),
+                            wxSP_ARROW_KEYS, MIN_TICKS, MAX_TICKS, DEFAULT_TICKS);
+    speed_->SetToolTip("Timer ticks per frame while driving (145.6 ticks a second). The game moves the cars "
+                       "once per frame, so fewer ticks make everything faster. The race clock always counts real "
+                       "seconds. 14 is the recommended speed; at 10 the scenery passes about as fast as the "
+                       "speedometer says; 23 is the faithful port's default; 5 is the original program's limit.");
+    speedRow->Add(speed_, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, gap);
+    speedRow->Add(new wxStaticText(page, wxID_ANY, "ticks a frame"), 0, wxALIGN_CENTER_VERTICAL);
+    grid->Add(speedRow, 0, wxALIGN_CENTER_VERTICAL);
+    grid->Add(new wxStaticText(page, wxID_ANY, "So&und:"), 0, wxALIGN_CENTER_VERTICAL);
+    sound_ = new wxChoice(page, wxID_ANY);
+    sound_->Append("AdLib / Sound Blaster");
+    sound_->Append("PC speaker");
+    sound_->SetToolTip("The sound device the game uses. Ctrl+S and Ctrl+Q switch sound and music in the game.");
+    grid->Add(sound_, 0, wxALIGN_CENTER_VERTICAL);
+    grid->Add(new wxStaticText(page, wxID_ANY, "Car w&eight:"), 0, wxALIGN_CENTER_VERTICAL);
+    weight_ = new wxChoice(page, wxID_ANY);
+    weight_->Append("1x (original)");
+    weight_->Append("2x");
+    weight_->Append("3x");
+    weight_->SetToolTip("Scales gravity so cars stay planted over hills. Higher values make the car heavier "
+                        "(less air over crests, faster fall, more climbing resistance and grip).");
+    grid->Add(weight_, 0, wxALIGN_CENTER_VERTICAL);
+    finishMarker_ = new wxCheckBox(page, wxID_ANY, "Finis&h direction on the compass");
+    finishMarker_->SetToolTip("A green mark on the compass points to the gas station at the end of the leg "
+                              "(an arrow at the compass's edge when it lies further to the side).");
+    randomRivals_ = new wxCheckBox(page, wxID_ANY, "Random rival &cars");
+    randomRivals_->SetToolTip("The two computer cars drive a different pair of cars from the play disk on each "
+                              "course, including the two expansion cars. Off: the original's selection from the "
+                              "three-car game. The choice stays the same through all legs of a course.");
+    weatherFix_ = new wxCheckBox(page, wxID_ANY, "Weather &trigger fix");
+    weatherFix_->SetToolTip("Give wind, rain and snow their own trigger direction and don't lose a weather "
+                            "trigger crossed during an external view. Off: the original's shared direction, "
+                            "which can make rain or snow fail to deactivate.");
+
+    auto* all = new wxBoxSizer(wxVERTICAL);
+    all->Add(grid, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(finishMarker_, 0, wxLEFT | wxRIGHT | wxTOP, margin);
+    all->Add(randomRivals_, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    all->Add(weatherFix_, 1, wxLEFT | wxRIGHT | wxTOP, gap);
+    all->Add(PageButtons(page), 0, wxEXPAND | wxALL, margin);
     page->SetSizer(all);
     return page;
 }
@@ -387,15 +423,21 @@ wxWindow* LauncherFrame::CreateGraphicsPage(wxWindow* parent) {
     auto* page = new wxPanel(parent);
     const int margin = FromDIP(12), gap = FromDIP(8), small = FromDIP(4);
 
-    auto* heading = new wxStaticText(page, wxID_ANY, "Graphics");
-    heading->SetFont(GetFont().Bold().Scaled(1.2f));
-    auto* intro = GreyText(page, "The enhanced view draws the 3D view and the mirror again, smoothly and at a high "
-                                 "resolution. Point at a setting for what it does.");
+    // Window
+    auto* windowBox = new wxStaticBoxSizer(wxVERTICAL, page, "Window");
+    wxWindow* wb = windowBox->GetStaticBox();
+    auto* windowGrid = new wxFlexGridSizer(2, gap, small);
+    scale_ = ChoiceRow(wb, windowGrid, "&Window size:",
+                       "The window's size when the game starts. Alt+Enter switches to full screen.");
+    for (int s = MIN_SCALE; s <= MAX_SCALE; ++s) scale_->Append(wxString::Format(L"%d × %d", 320 * s, 240 * s));
+    fullscreen_ = new wxCheckBox(wb, wxID_ANY, "Start in f&ull screen (Alt+Enter switches)");
+    windowBox->Add(windowGrid, 0, wxLEFT | wxRIGHT | wxTOP, gap);
+    windowBox->Add(fullscreen_, 0, wxALL, gap);
 
     // Picture
     auto* pictureBox = new wxStaticBoxSizer(wxVERTICAL, page, "Picture");
     wxWindow* pb = pictureBox->GetStaticBox();
-    auto* pictureGrid = new wxFlexGridSizer(2, gap, gap);
+    auto* pictureGrid = new wxFlexGridSizer(2, gap, small);
     graphics_ = ChoiceRow(pb, pictureGrid, "&Graphics:",
                           "Enhanced: the 3D view and the mirror drawn again at the resolution below, anti-aliased, "
                           "and moving smoothly at the screen's rate between the game's own frames (about 6 a "
@@ -450,7 +492,7 @@ wxWindow* LauncherFrame::CreateGraphicsPage(wxWindow* parent) {
     for (const SliderDef& s : SLIDERS) {
         wxWindow* box = boxes[s.group]->GetStaticBox();
         auto* label = new wxStaticText(box, wxID_ANY, s.label);
-        auto* slider = new wxSlider(box, wxID_ANY, s.def, s.min, s.max, wxDefaultPosition, wxSize(FromDIP(220), -1),
+        auto* slider = new wxSlider(box, wxID_ANY, s.def, s.min, s.max, wxDefaultPosition, wxSize(FromDIP(160), -1),
                                     wxSL_HORIZONTAL);
         // The value can also be typed: a number field beside the slider, kept in step with it.
         auto* spin = new wxSpinCtrl(box, wxID_ANY, wxEmptyString, wxDefaultPosition, wxSize(FromDIP(64), -1),
@@ -481,32 +523,23 @@ wxWindow* LauncherFrame::CreateGraphicsPage(wxWindow* parent) {
         });
     }
 
-    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto* defaults = new wxButton(page, wxID_ANY, "&Default");
     defaults->SetToolTip("Put every setting back as it was when the launcher was new.");
-    auto* apply = new wxButton(page, wxID_APPLY, "&Apply");
-    apply->SetToolTip("Keep these settings and go back.");
-    auto* cancel = new wxButton(page, wxID_CANCEL, "Cancel");
-    cancel->SetToolTip("Go back without changing the settings.");
-    buttons->Add(defaults);
-    buttons->AddStretchSpacer();
-    buttons->Add(apply, 0, wxRIGHT, gap);
-    buttons->Add(cancel);
-    defaults->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ShowLook(Look()); });
-    apply->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        look_ = EditedLook();
-        SaveLook(look_);
-        ClosePage();
+    defaults->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
+        scale_->SetSelection(DEFAULT_SCALE - MIN_SCALE);
+        fullscreen_->SetValue(false);
+        ShowLook(Look());
     });
-    cancel->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ClosePage(); });
 
     auto* all = new wxBoxSizer(wxVERTICAL);
-    all->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP, small);
+    AddHeading(page, all, "Graphics",
+               "The enhanced view draws the 3D view and the mirror again, smoothly and at a high "
+               "resolution. Point at a setting for what it does.");
+    all->Add(windowBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     all->Add(pictureBox, 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     all->Add(boxes[0], 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
     all->Add(boxes[1], 0, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(buttons, 0, wxEXPAND | wxALL, margin);
+    all->Add(PageButtons(page, defaults), 0, wxEXPAND | wxALL, margin);
     page->SetSizer(all);
     return page;
 }
@@ -515,13 +548,8 @@ wxWindow* LauncherFrame::CreateKeysPage(wxWindow* parent) {
     auto* page = new wxPanel(parent);
     const int margin = FromDIP(12), gap = FromDIP(8), small = FromDIP(4);
 
-    auto* heading = new wxStaticText(page, wxID_ANY, "Key Bindings");
-    heading->SetFont(GetFont().Bold().Scaled(1.2f));
-    auto* intro = GreyText(page, "Click a key to change it. Keys are the keyboard's places, whatever its layout. "
-                                 "They apply while you drive; the menus keep the game's own keys.");
-
-    // A box per group with a label and a key button per action. Car shares its column with the keys that
-    // can't be changed.
+    // A box per group with a label and a key button per action, in two columns of about the same height:
+    // Driving and Car, then Views and game with the keys that can't be changed below it.
     wxStaticBoxSizer* boxes[keys::GROUP_COUNT];
     wxFlexGridSizer* grids[keys::GROUP_COUNT];
     for (int g = 0; g < keys::GROUP_COUNT; ++g) {
@@ -544,45 +572,33 @@ wxWindow* LauncherFrame::CreateKeysPage(wxWindow* parent) {
     auto* fixedGrid = new wxFlexGridSizer(2, small, FromDIP(16));
     for (int i = 0; i < keys::FIXED_COUNT; ++i) {
         fixedGrid->Add(new wxStaticText(xb, wxID_ANY, keys::FIXED[i].keys));
-        fixedGrid->Add(GreyText(xb, keys::FIXED[i].what));
+        fixedGrid->Add(new wxStaticText(xb, wxID_ANY, keys::FIXED[i].what));
     }
     fixedBox->Add(fixedGrid, 0, wxALL, gap);
 
     auto* first = new wxBoxSizer(wxVERTICAL);
     first->Add(boxes[keys::DRIVING], 0, wxEXPAND);
-    first->Add(fixedBox, 0, wxEXPAND | wxTOP, margin);
+    first->Add(boxes[keys::CAR], 0, wxEXPAND | wxTOP, margin);
+    auto* second = new wxBoxSizer(wxVERTICAL);
+    second->Add(boxes[keys::GAME], 0, wxEXPAND);
+    second->Add(fixedBox, 0, wxEXPAND | wxTOP, margin);
     auto* columns = new wxBoxSizer(wxHORIZONTAL);
-    columns->Add(first, 0, wxEXPAND);
-    columns->Add(boxes[keys::CAR], 0, wxEXPAND | wxLEFT, margin);
-    columns->Add(boxes[keys::GAME], 0, wxEXPAND | wxLEFT, margin);
+    columns->Add(first, 1, wxEXPAND);
+    columns->Add(second, 1, wxEXPAND | wxLEFT, margin);
 
-    auto* buttons = new wxBoxSizer(wxHORIZONTAL);
     auto* defaults = new wxButton(page, wxID_ANY, "&Default");
     defaults->SetToolTip("Put every key back as the game has it.");
-    auto* apply = new wxButton(page, wxID_APPLY, "&Apply");
-    apply->SetToolTip("Keep these keys and go back.");
-    auto* cancel = new wxButton(page, wxID_CANCEL, "Cancel");
-    cancel->SetToolTip("Go back without changing the keys.");
-    buttons->Add(defaults);
-    buttons->AddStretchSpacer();
-    buttons->Add(apply, 0, wxRIGHT, gap);
-    buttons->Add(cancel);
     defaults->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
         edited_ = keys::Defaults();
         ShowEditedKeys();
     });
-    apply->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-        bindings_ = edited_;
-        keys::Save(bindings_);
-        ClosePage();
-    });
-    cancel->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ClosePage(); });
 
     auto* all = new wxBoxSizer(wxVERTICAL);
-    all->Add(heading, 0, wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(intro, 0, wxLEFT | wxRIGHT | wxTOP, small);
+    AddHeading(page, all, "Key bindings",
+               "Click a key to change it. Keys are the keyboard's places, whatever its layout. "
+               "They apply while you drive; the menus keep the game's own keys.");
     all->Add(columns, 1, wxEXPAND | wxLEFT | wxRIGHT | wxTOP, margin);
-    all->Add(buttons, 0, wxEXPAND | wxALL, margin);
+    all->Add(PageButtons(page, defaults), 0, wxEXPAND | wxALL, margin);
     page->SetSizer(all);
     return page;
 }
@@ -593,8 +609,10 @@ void LauncherFrame::CreateMenus() {
     file->AppendSeparator();
     file->Append(wxID_EXIT, "E&xit\tAlt+F4");
     auto* settingsMenu = new wxMenu;
+    settingsMenu->Append(ID_START, wxString::FromUTF8("&Start…"));
+    settingsMenu->Append(ID_OPTIONS, wxString::FromUTF8("&Options…"));
     settingsMenu->Append(ID_GRAPHICS, wxString::FromUTF8("&Graphics…"));
-    settingsMenu->Append(ID_KEY_BINDINGS, wxString::FromUTF8("&Key Bindings…"));
+    settingsMenu->Append(ID_KEY_BINDINGS, wxString::FromUTF8("&Key bindings…"));
 
     auto* bar = new wxMenuBar;
     bar->Append(file, "&File");
@@ -615,6 +633,8 @@ void LauncherFrame::CreateMenus() {
 
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Close(); }, wxID_EXIT);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { Preferences(); }, wxID_PREFERENCES);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_START); }, ID_START);
+    Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_OPTIONS); }, ID_OPTIONS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_GRAPHICS); }, ID_GRAPHICS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { OpenPage(PAGE_KEYS); }, ID_KEY_BINDINGS);
     Bind(wxEVT_MENU, [this](wxCommandEvent&) { About(); }, ID_ABOUT);
@@ -659,18 +679,14 @@ void LauncherFrame::UpdateState() {
     const bool ok = haveProgram && missing.empty() && !catalogue_.cars.empty() && !catalogue_.courses.empty();
     statusIcon_->Show(!ok);
     statusNote_->SetLabel(note);
+    // A long line wraps within the standard width instead of widening the window (the page's and the box's
+    // margins and the icon taken off).
+    statusNote_->Wrap(FromDIP(PAGE_WIDTH - 2 * 12 - 2 * 8 - 32));
     car_->Enable(!catalogue_.cars.empty());
     course_->Enable(!catalogue_.courses.empty());
     play_->Enable(ok);
-    if (look_.classic)
-        lookNote_->SetLabel("Original: the game's own 320 x 200 picture.");
-    else
-        lookNote_->SetLabel(wxString::Format(L"Enhanced at %d × %d%s,\nfog %s, draw distance %s.", 320 * look_.resScale,
-                                             200 * look_.resScale,
-                                             look_.aa > 1 ? wxString::Format(L", %d × %d anti-aliasing", look_.aa, look_.aa)
-                                                          : wxString(),
-                                             FogPercent(look_.haze), Cells(look_.drawDistance)));
     play_->GetParent()->Layout();
+    if (book_->GetSelection() == PAGE_MAIN) FitPage();
 }
 
 void LauncherFrame::BrowseFolder() {
@@ -775,13 +791,16 @@ void LauncherFrame::SetTopmost(bool on) {
     settings::SetInt("Preferences", "AlwaysOnTop", on ? 1 : 0);
 }
 
-// The window takes the size of the page shown (the book on its own would take the largest page's).
+// The window takes the height of the page shown (the book on its own would take the largest page's) and the
+// standard width (FitWidth), so switching pages only changes the height.
 void LauncherFrame::FitPage() {
-    SetClientSize(book_->GetCurrentPage()->GetBestSize());
+    const wxSize best = book_->GetCurrentPage()->GetBestSize();
+    SetClientSize(FitWidth(this, best.x), best.y);
 }
 
 void LauncherFrame::OpenPage(int page) {
-    if (book_->GetSelection() == page) return;
+    if (book_->GetSelection() != PAGE_MAIN) return;
+    kept_ = CurrentValues();
     if (page == PAGE_GRAPHICS) ShowLook(look_);
     if (page == PAGE_KEYS) {
         edited_ = bindings_;
@@ -789,22 +808,74 @@ void LauncherFrame::OpenPage(int page) {
     }
     book_->ChangeSelection(page);
     FitPage();
-    GetMenuBar()->Enable(ID_GRAPHICS, false);
-    GetMenuBar()->Enable(ID_KEY_BINDINGS, false);
-    wxWindow* shown = book_->GetPage(page);
-    SetDefaultItem(shown->FindWindow(wxID_APPLY));
-    if (page == PAGE_GRAPHICS) graphics_->SetFocus();
-    else keyButtons_.front()->SetFocus();
+    for (int id : PAGE_ITEMS) GetMenuBar()->Enable(id, false);
+    SetDefaultItem(book_->GetPage(page)->FindWindow(wxID_APPLY));
+    if (page == PAGE_START)
+        (car_->IsEnabled() ? car_ : skill_)->SetFocus();
+    else if (page == PAGE_OPTIONS)
+        speed_->SetFocus();
+    else if (page == PAGE_GRAPHICS)
+        scale_->SetFocus();
+    else
+        keyButtons_.front()->SetFocus();
+}
+
+void LauncherFrame::ApplyPage() {
+    const int page = book_->GetSelection();
+    if (page == PAGE_KEYS) {
+        bindings_ = edited_;
+        keys::Save(bindings_);
+    } else {
+        if (page == PAGE_GRAPHICS) look_ = EditedLook();
+        Save();  // with the look (SaveLook)
+    }
+    ClosePage();
+}
+
+void LauncherFrame::CancelPage() {
+    // Graphics' look and Key bindings edit copies (look_, edited_), so there is nothing to put back for them.
+    ShowValues(kept_);
+    ClosePage();
 }
 
 void LauncherFrame::ClosePage() {
     book_->ChangeSelection(PAGE_MAIN);
     FitPage();
-    GetMenuBar()->Enable(ID_GRAPHICS, true);
-    GetMenuBar()->Enable(ID_KEY_BINDINGS, true);
+    for (int id : PAGE_ITEMS) GetMenuBar()->Enable(id, true);
     SetDefaultItem(play_);
-    UpdateState();
     play_->SetFocus();
+}
+
+LauncherFrame::Values LauncherFrame::CurrentValues() const {
+    Values v;
+    v.car = carCode_;
+    v.course = courseCode_;
+    v.skill = skill_->GetSelection();
+    v.speed = speed_->GetValue();
+    v.sound = sound_->GetSelection();
+    v.scale = scale_->GetSelection();
+    v.weight = weight_->GetSelection();
+    v.fullscreen = fullscreen_->GetValue();
+    v.finishMarker = finishMarker_->GetValue();
+    v.randomRivals = randomRivals_->GetValue();
+    v.weatherFix = weatherFix_->GetValue();
+    return v;
+}
+
+void LauncherFrame::ShowValues(const Values& v) {
+    carCode_ = v.car;
+    courseCode_ = v.course;
+    FillSlotChoice(car_, catalogue_.cars, catalogue_.lastCar, carCode_);
+    FillSlotChoice(course_, catalogue_.courses, catalogue_.lastCourse, courseCode_);
+    skill_->SetSelection(v.skill);
+    speed_->SetValue(v.speed);
+    sound_->SetSelection(v.sound);
+    scale_->SetSelection(v.scale);
+    weight_->SetSelection(v.weight);
+    fullscreen_->SetValue(v.fullscreen);
+    finishMarker_->SetValue(v.finishMarker);
+    randomRivals_->SetValue(v.randomRivals);
+    weatherFix_->SetValue(v.weatherFix);
 }
 
 void LauncherFrame::ShowLook(const Look& look) {
@@ -879,7 +950,7 @@ void LauncherFrame::ChangeKey(int action) {
             const wxString question = wxString::Format(
                 "%s is already the key for %s.\n\nUse it for %s instead? %s will have no key.", keys::Name(key),
                 keys::ACTIONS[other].label, label, keys::ACTIONS[other].label);
-            if (wxMessageBox(question, "Key Bindings", wxYES_NO | wxICON_QUESTION, this) != wxYES) return;
+            if (wxMessageBox(question, "Key bindings", wxYES_NO | wxICON_QUESTION, this) != wxYES) return;
             edited_[other] = 0;
         }
     }

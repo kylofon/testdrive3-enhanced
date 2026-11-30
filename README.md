@@ -78,7 +78,7 @@ cmake --build build
 | `--beam-soft N` | Headlight beams' soft edge, pixels (default 3, 0 = hard) |
 | `--enh-lights 0\|1` | Enhanced headlight beams (default 1; 0 = the original's) |
 | `--far-lod 0\|1` | Reduced far models for vehicles and some buildings at distance (default 0 = full detail; 1 = the original's) |
-| `--keys NAME=CODE,...` | Key bindings (the launcher's Game settings > Key Bindings) |
+| `--keys NAME=CODE,...` | Key bindings (the launcher's Game settings > Key bindings) |
 | `--finish-marker 0\|1` | Finish marker on the compass (default 1) |
 | `--random-rivals 0\|1` | Random cars for the two opponents (default 1; 0 = the original's selection) |
 | `--weather-fix 0\|1` | Separate wind/rain/snow trigger direction (default 1; 0 = original) |
@@ -97,7 +97,7 @@ cmake --build build
 * F1 window, F2 detail, F3 steering sensitivity, F5 chase view, F6 back to road, F7 mouse steering.
 * F10 replay, F9 pause replay. Esc: leave.
 * Ctrl-P pause, Ctrl-S sound, Ctrl-Q music, Ctrl-E engine sound, Ctrl-J joystick, Ctrl-K keyboard.
-* The launcher's Game settings > Key Bindings changes the driving, car and game keys.
+* The launcher's Game settings > Key bindings changes the driving, car and game keys.
 
 ## Layout
 

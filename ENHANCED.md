@@ -443,7 +443,7 @@ option, weather effects animated at the display rate, the menu preview's own pac
 
 `ENH:` after Aces of the Pacific Enhanced (`enh_keys.c`). `--keys name=code,...` gives actions other keys (XT
 make codes, 100h = sent after E0h, 1000h / 2000h / 4000h = Shift / Ctrl / Alt held with it; 0 = no key); the
-launcher's Game settings > Key Bindings writes it. `host.c` passes every key through `enh_key_map`: while a race runs
+launcher's Game settings > Key bindings writes it. `host.c` passes every key through `enh_key_map`: while a race runs
 (`race_run`, not in a message box, whose answers are Y / N, digits and Enter), a key bound to an action is sent
 as the action's own key, with the modifiers that key needs pressed or let go around it; the default key of an
 action bound elsewhere is dropped; other keys go through. A key keeps what it sent until it goes up, so a
