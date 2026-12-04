@@ -82,7 +82,7 @@ const SliderDef SLIDERS[] = {
     {0, "DrawDistance", "&Draw distance:",
      "How far the scenery reaches: the enhanced view also draws the map cells around the camera that the game "
      "itself leaves out (its detail level builds 3, 6 or 10 cells ahead), with their trees and cars.",
-     0, 8, 7, &Look::drawDistance, CellsUnit},
+     0, 18, 18, &Look::drawDistance, CellsUnit},
     {0, "Haze", "F&og:",
      "How much of the sky's colour at the horizon the farthest scenery takes on. The scenery sinks into it "
      "gradually as it gets farther, the ground too; at 100 % the edge of the view fades out completely.",
@@ -261,6 +261,12 @@ LauncherFrame::LauncherFrame(const wxString& gameDirArg)
     finishMarker_->SetValue(settings::GetInt(SECTION, "FinishMarker", 1) != 0);
     randomRivals_->SetValue(settings::GetInt(SECTION, "RandomRivals", 1) != 0);
     weatherFix_->SetValue(settings::GetInt(SECTION, "WeatherFix", 1) != 0);
+    {
+        int v = settings::GetInt(SECTION, "AiOpponentRouting", -1);
+        if (v < 0) { int old = settings::GetInt(SECTION, "AiRouteFinding", 0); v = (old != 0) ? 2 : 0; }
+        aiOpponentRouting_->SetSelection(wxMax(0, wxMin(2, v)));
+    }
+    debugKeys_->SetValue(settings::GetInt(SECTION, "DebugKeys", 0) != 0);
     weight_->SetSelection(wxMax(0, wxMin(2, settings::GetInt(SECTION, "Weight", 1) - 1)));
     ShowLook(look_);
     ShowEditedKeys();
@@ -318,6 +324,7 @@ wxWindow* LauncherFrame::CreateMainPage(wxWindow* parent) {
     });
     browseFolder->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseFolder(); });
     browseProgram->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { BrowseProgram(); });
+
 
     // Buttons
     auto* buttons = new wxBoxSizer(wxHORIZONTAL);
@@ -726,6 +733,8 @@ void LauncherFrame::Play() {
     options.finishMarker = finishMarker_->GetValue();
     options.randomRivals = randomRivals_->GetValue();
     options.weatherFix = weatherFix_->GetValue();
+    options.aiOpponentRouting = aiOpponentRouting_->GetSelection();
+    options.debugKeys = debugKeys_->GetValue();
     options.weight = weight_->GetSelection() + 1;
     options.classic = look_.classic;
     options.resScale = look_.resScale;
@@ -761,6 +770,8 @@ void LauncherFrame::Save() {
     settings::SetInt(SECTION, "FinishMarker", finishMarker_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "RandomRivals", randomRivals_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "WeatherFix", weatherFix_->GetValue() ? 1 : 0);
+    settings::SetInt(SECTION, "AiOpponentRouting", aiOpponentRouting_->GetSelection());
+    settings::SetInt(SECTION, "DebugKeys", debugKeys_->GetValue() ? 1 : 0);
     settings::SetInt(SECTION, "Weight", weight_->GetSelection() + 1);
     SaveLook(look_);
     settings::SaveWindowPosition(SECTION, this);

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Test Drive III Enhanced
+Comment=Enhanced SDL3 port of Test Drive III: The Passion
+Exec=testdrive3-enhanced-launcher
+TryExec=testdrive3-enhanced-launcher
+Icon=testdrive3-enhanced
+Terminal=false
+Categories=Game;Simulation;
+Keywords=racing;driving;testdrive;td3;
+StartupNotify=true

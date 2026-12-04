@@ -57,3 +57,20 @@ if(MSVC)
 else()
     target_compile_options(td3launcher PRIVATE -Wall -Wextra)
 endif()
+
+install(TARGETS td3launcher RUNTIME DESTINATION bin)
+if(UNIX)
+    # Stable command name for Linux packaging (.desktop / AppImage).
+    install(CODE [[
+      set(_td3_link "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}/bin/testdrive3-enhanced-launcher")
+      file(REMOVE "${_td3_link}")
+      file(CREATE_LINK "Test Drive III Enhanced" "${_td3_link}" SYMBOLIC RESULT _td3_link_result)
+      if(NOT _td3_link_result EQUAL 0)
+        message(WARNING "Could not create testdrive3-enhanced-launcher symlink: ${_td3_link_result}")
+      endif()
+    ]])
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/linux/testdrive3-enhanced.desktop"
+        DESTINATION share/applications)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/linux/testdrive3-enhanced.png"
+        DESTINATION share/icons/hicolor/256x256/apps)
+endif()
