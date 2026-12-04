@@ -1,4 +1,4 @@
-/* ENH: key bindings (the launcher's Game settings > Key Bindings), after Aces of the Pacific Enhanced.
+/* ENH: key bindings (the launcher's Game settings > Key bindings), after Aces of the Pacific Enhanced.
  *
  * Keys are XT set-1 make codes as host.c sends them (ENH_KEY_GREY = sent after an E0 prefix) with the
  * modifiers held with them (ENH_KEY_SHIFT / CTRL / ALT). While a race runs, a key bound to an action is sent

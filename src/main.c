@@ -28,7 +28,7 @@
  *   --beam-day    ENH: headlight beams' strength by day, in rain or snow, percent (default 35)
  *   --beam-soft   ENH: the beams' soft rim, view pixels each side of the edge (default 3, 0..10; 0 = hard)
  *   --keys        ENH: key bindings, "name=code,..." for the actions not on their default keys (the launcher's
- *                 Game settings > Key Bindings; enhanced/enh_keys.c), applied while a race runs
+ *                 Game settings > Key bindings; enhanced/enh_keys.c), applied while a race runs
  *   --finish-marker ENH: the direction of the leg's finish (the gas station) on the compass (default 1; 0 = off)
  *   --random-rivals ENH: the two computer cars are drawn from the other cars on the play disk (default 1;
  *                 0 = the original's selection from the three-car game, for all legs of the course)
