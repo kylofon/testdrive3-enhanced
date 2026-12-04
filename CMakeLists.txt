@@ -43,6 +43,13 @@ if(WIN32)
         COMMAND_EXPAND_LISTS)
 endif()
 
+install(TARGETS testdrive3-enhanced RUNTIME DESTINATION bin)
+
+if(UNIX)
+    install(FILES packaging/linux/testdrive3-enhanced.png
+        DESTINATION share/icons/hicolor/256x256/apps)
+endif()
+
 # The game's launcher ("Test Drive III Enhanced"): the game folder, the car, course and skill the game starts
 # with, the game speed, the enhanced view's options, sound and display; built beside testdrive3-enhanced.exe.
 # It needs wxWidgets 3.2 (MSYS2: mingw-w64-x86_64-wxwidgets3.2-msw) and a C++17 compiler.

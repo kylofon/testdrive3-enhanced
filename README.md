@@ -60,6 +60,23 @@ cmake --build build
 * `-DTD3E_LAUNCHER=OFF` builds the game only.
 * The MSYS2 `SDL3.dll` also needs `libiconv-2.dll` from `C:\msys64\mingw64\bin`.
 
+### Linux
+
+```bash
+./build.sh                 # Release build, launcher auto-detected
+./build.sh --no-launcher   # game only
+```
+
+Dependencies: SDL3, and for the launcher wxWidgets 3.2 (`libwxgtk3.2-dev` on Debian/Ubuntu).
+
+To package an AppImage (the port binaries/runtime only; original game files stay external):
+
+```bash
+packaging/linux/build-appimage.sh
+```
+
+This needs `linuxdeploy` (and `linuxdeploy-plugin-gtk.sh` when including the wxWidgets launcher) in `PATH`. For a portable AppImage, build on an old glibc baseline; an AppImage built on a recent distro may not run on older distros.
+
 ## Run
 
 ```bash
